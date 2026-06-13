@@ -3,11 +3,13 @@ import Image from "next/image";
 import { useSession } from "@/context/SessionContext";
 import { stopSpeech } from "@/utils/tts/polly";
 import LoadingSpinner from "@/components/ui/LoadingSpinner";
+import { getSavedMessages } from "@/actions/get-saved-messages";
+import { deleteSavedMessage } from "@/actions/delete-saved-message";
 
 type SavedMessage = {
   _id: string;
   content: string;
-  savedAt: string;
+  savedAt: Date;
   note?: string;
 };
 
@@ -21,14 +23,11 @@ const SavedMessages = () => {
   
   useEffect(() => {
     const fetchSavedMessages = async () => {
-      if (!user?.email) return;
+      if (!user?.id) return;
 
       try {
-        const res = await fetch(
-          `/api/get-saved-messages?userId=${user.email}`
-        );
-        const data = await res.json();
-        setMessages(data.messages || []);
+        const data = await getSavedMessages();
+        setMessages(data);
       } catch (error) {
         console.error("Failed to fetch saved messages:", error);
       } finally {
@@ -37,26 +36,17 @@ const SavedMessages = () => {
     };
 
     fetchSavedMessages();
-  }, [user?.email]);
+  }, [user?.id]);
 
   const handleDelete = async (id: string) => {
     try {
-      setDeletingMessageId(id); // Set the message being deleted
-      const res = await fetch("/api/delete-saved-message", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messageId: id, userId: user?.email }),
-      });
-
-      if (res.ok) {
-        setMessages((prev) => prev.filter((msg) => msg._id !== id));
-      } else {
-        console.error("Failed to delete message");
-      }
+      setDeletingMessageId(id);
+      await deleteSavedMessage({ id });
+      setMessages((prev) => prev.filter((msg) => msg._id !== id));
     } catch (error) {
       console.error("Error deleting message:", error);
     } finally {
-      setDeletingMessageId(null); // Reset when done
+      setDeletingMessageId(null);
     }
   };
 

@@ -10,6 +10,8 @@ import { useSettings } from "@/context/SettingsContext";
 import { useChat } from "@/context/ChatContext";
 import { useModal } from "@/context/ModalContext";
 import InputBox from "@/components/InputBox";
+import { saveMessage } from "@/actions/save-message";
+import { deleteSavedMessage } from "@/actions/delete-saved-message";
 
 const ChatInterface: React.FC = () => {
   // Reference to message container for scrolling
@@ -133,29 +135,17 @@ const ChatInterface: React.FC = () => {
       const newBookmarks = isBookmarked
         ? bookmarkedMessages.filter(id => id !== message.id)
         : [...bookmarkedMessages, message.id];
-      
-      setBookmarkedMessages(newBookmarks);
-      
-      const endpoint = isBookmarked ? "/api/delete-saved-message" : "/api/save-message";
-      const method = isBookmarked ? "DELETE" : "POST";
-      
-      const res = await fetch(endpoint, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: user?.email,
-          content: message.content,
-          messageId: message.id,
-        }),
-      });
 
-      if (!res.ok) {
-        throw new Error(`Failed to ${isBookmarked ? "delete" : "save"} bookmarked message`);
+      setBookmarkedMessages(newBookmarks);
+
+      if (isBookmarked) {
+        await deleteSavedMessage({ id: message.id });
+      } else {
+        await saveMessage({ messageId: message.id, content: message.content });
       }
     } catch (error) {
       console.error("Error toggling bookmark:", error);
-      // Revert changes if API call fails
-      setBookmarkedMessages(prev => 
+      setBookmarkedMessages(prev =>
         bookmarkedMessages.includes(message.id)
           ? [...prev, message.id]
           : prev.filter(id => id !== message.id)
