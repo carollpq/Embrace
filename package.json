@@ -20,6 +20,7 @@
   "dependencies": {
     "@aws-sdk/client-polly": "^3.726.1",
     "@google/generative-ai": "^0.21.0",
+    "arctic": "^3.7.0",
     "bcryptjs": "^2.4.3",
     "framer-motion": "^12.6.3",
     "jose": "^5.9.6",
