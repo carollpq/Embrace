@@ -1,19 +1,24 @@
 "use server";
 
+import { z } from "zod";
 import { connect } from "@/utils/config/dbConfig";
 import { SavedMessageModel } from "@/utils/models/SavedMessage";
 import { verifyRequest } from "@/utils/auth/verifyRequest";
 
-type SaveMessageInput = {
-    messageId: string;
-    content: string;
-};
+const saveMessageSchema = z.object({
+    messageId: z.string().min(1).max(64),
+    content: z.string().min(1).max(10_000),
+});
 
-export async function saveMessage({ messageId, content }: SaveMessageInput): Promise<void> {
+type SaveMessageInput = z.infer<typeof saveMessageSchema>;
+
+export async function saveMessage(input: SaveMessageInput): Promise<void> {
     const session = await verifyRequest();
     if (!session) throw new Error("Unauthorized");
 
-    if (!messageId || !content) throw new Error("Missing messageId or content");
+    const parsed = saveMessageSchema.safeParse(input);
+    if (!parsed.success) throw new Error("Invalid messageId or content");
+    const { messageId, content } = parsed.data;
 
     await connect();
 

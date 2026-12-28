@@ -6,6 +6,9 @@ import { connect } from "@/utils/config/dbConfig";
 import User from "@/utils/models/User";
 import { setSessionCookie, type AuthUser } from "@/utils/auth/session";
 import { MIN_PASSWORD_LENGTH } from "@/utils/auth/constants";
+import { getClientIp, isRateLimited, signInRules } from "@/utils/auth/rateLimit";
+
+const DUMMY_PASSWORD_HASH = bcryptjs.hashSync("no-such-user", 10);
 
 export type SignInState = {
     email: string;
@@ -20,7 +23,7 @@ export type SignInState = {
 };
 
 const signInSchema = z.object({
-    email: z.email("Please enter a valid email"),
+    email: z.email("Please enter a valid email").max(254),
     password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
 });
 
@@ -43,12 +46,20 @@ export async function loginUser(_prevState: SignInState, formData: FormData): Pr
     const { email, password } = parsed.data;
 
     try {
+        if (await isRateLimited(signInRules(await getClientIp(), email))) {
+            return {
+                email,
+                password: '',
+                errors: { form: ["Too many attempts. Please try again later."] },
+            };
+        }
+
         await connect();
 
         const user = await User.findOne({ email });
-        const validPassword = user && (await bcryptjs.compare(password, user.password));
+        const passwordMatches = await bcryptjs.compare(password, user?.password ?? DUMMY_PASSWORD_HASH);
 
-        if (!validPassword) {
+        if (!user || !passwordMatches) {
             return {
                 email,
                 password: '',

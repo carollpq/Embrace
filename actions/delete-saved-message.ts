@@ -1,18 +1,23 @@
 "use server";
 
+import { z } from "zod";
 import { connect } from "@/utils/config/dbConfig";
 import { SavedMessageModel } from "@/utils/models/SavedMessage";
 import { verifyRequest } from "@/utils/auth/verifyRequest";
 
-type DeleteSavedMessageInput = {
-    id: string;
-};
+const deleteSavedMessageSchema = z.object({
+    id: z.string().regex(/^[a-f\d]{24}$/i),
+});
 
-export async function deleteSavedMessage({ id }: DeleteSavedMessageInput): Promise<void> {
+type DeleteSavedMessageInput = z.infer<typeof deleteSavedMessageSchema>;
+
+export async function deleteSavedMessage(input: DeleteSavedMessageInput): Promise<void> {
     const session = await verifyRequest();
     if (!session) throw new Error("Unauthorized");
 
-    if (!id) throw new Error("Missing id");
+    const parsed = deleteSavedMessageSchema.safeParse(input);
+    if (!parsed.success) throw new Error("Invalid id");
+    const { id } = parsed.data;
 
     await connect();
 

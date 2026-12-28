@@ -5,7 +5,8 @@ import bcryptjs from 'bcryptjs';
 import { connect } from '@/utils/config/dbConfig';
 import User from '@/utils/models/User';
 import { setSessionCookie, type AuthUser } from '@/utils/auth/session';
-import { MIN_PASSWORD_LENGTH } from "@/utils/auth/constants";
+import { MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH } from "@/utils/auth/constants";
+import { getClientIp, isRateLimited, signUpRules } from "@/utils/auth/rateLimit";
 
 export type SignUpState = {
     name: string;
@@ -22,9 +23,10 @@ export type SignUpState = {
 };
 
 const signUpSchema = z.object({
-    name: z.string().trim().min(1, "Please enter your name"),
-    email: z.email("Please enter a valid email"),
-    password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
+    name: z.string().trim().min(1, "Please enter your name").max(100, "Name is too long"),
+    email: z.email("Please enter a valid email").max(254),
+    password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`)
+        .refine((value) => Buffer.byteLength(value) <= MAX_PASSWORD_BYTES, "Password is too long"),
 });
 
 export async function createUser(_prevState: SignUpState, formData: FormData): Promise<SignUpState> {
@@ -48,6 +50,15 @@ export async function createUser(_prevState: SignUpState, formData: FormData): P
     const { name, email, password } = parsed.data;
 
     try {
+        if (await isRateLimited(signUpRules(await getClientIp()))) {
+            return {
+                name,
+                email,
+                password: '',
+                errors: { form: ["Too many attempts. Please try again later."] },
+            };
+        }
+
         await connect();
 
         const existing = await User.findOne({ email });

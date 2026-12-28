@@ -1,7 +1,37 @@
+import { z } from "zod";
 import { getModel } from "@/utils/geminiClient";
 import { isCrisisMessage } from "@/utils/crisisDetector";
+import { verifyRequest } from "@/utils/auth/verifyRequest";
+import { chatRules, isRateLimited } from "@/utils/auth/rateLimit";
 
-export const runtime = "edge";
+const MAX_HISTORY_MESSAGES = 40;
+const MAX_MESSAGE_LENGTH = 4000;
+
+const traitSchema = z.number().min(0).max(1);
+
+const chatRequestSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(["system", "user", "assistant"]),
+        content: z.string(),
+      })
+    )
+    .min(1),
+  selectedPersona: z.enum(["Jenna", "Marcus"]),
+  customTraits: z
+    .object({
+      empathy: traitSchema,
+      warmth: traitSchema,
+      supportStyle: traitSchema,
+      energy: traitSchema,
+      directness: traitSchema,
+    })
+    .nullish(),
+  mood: z.enum(["Anxious", "Sad", "Angry", "Happy", "Stressed", "Neutral"]).optional(),
+});
+
+const jsonError = (error: string, status: number) => Response.json({ error }, { status });
 
 const generationConfig = {
   temperature: 0.5,
@@ -13,36 +43,14 @@ const generationConfig = {
 // Handle POST requests
 export async function POST(req: Request) {
   try {
-    const { messages, selectedPersona, customTraits, mood } = await req.json();
-    const model = getModel(
-      selectedPersona,
-      customTraits ?? null,
-      mood ?? ""
-    );
+    const session = await verifyRequest();
+    if (!session) return jsonError("Unauthorized", 401);
 
-    if (!Array.isArray(messages)) {
-      return new Response(
-        JSON.stringify({
-          error: "Invalid payload: 'messages' must be an array.",
-        }),
-        {
-          status: 400,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
-    }
+    const parsed = chatRequestSchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return jsonError("Invalid payload", 400);
 
-    const chatHistory = messages.map((msg) => ({
-      role: msg.role === "user" ? "user" : "model",
-      parts: [{ text: msg.content }],
-    }));
-
-    const chatSession = model.startChat({
-      generationConfig,
-      history: chatHistory,
-    });
-
-    const userMessage = messages[messages.length - 1]?.content || "Hello";
+    const { messages, selectedPersona, customTraits, mood } = parsed.data;
+    const userMessage = messages[messages.length - 1].content || "Hello";
 
     // ✅ Crisis message check before calling Gemini
     if (isCrisisMessage(userMessage)) {
@@ -71,8 +79,26 @@ Please reach out — your well-being matters.
       );
     }
 
+    if (await isRateLimited(chatRules(session.id))) {
+      return jsonError("Too many requests", 429);
+    }
+
+    const recentMessages = messages.slice(-MAX_HISTORY_MESSAGES);
+    const firstUserIndex = recentMessages.findIndex((msg) => msg.role === "user");
+    if (firstUserIndex === -1) return jsonError("Invalid payload", 400);
+
+    const chatHistory = recentMessages.slice(firstUserIndex).map((msg) => ({
+      role: msg.role === "user" ? "user" : "model",
+      parts: [{ text: msg.content.slice(0, MAX_MESSAGE_LENGTH) }],
+    }));
+
+    const chatSession = getModel(selectedPersona, customTraits, mood).startChat({
+      generationConfig,
+      history: chatHistory,
+    });
+
     // Regular Gemini generation
-    const result = await chatSession.sendMessage(userMessage);
+    const result = await chatSession.sendMessage(userMessage.slice(0, MAX_MESSAGE_LENGTH));
     const modelMessage = {
       role: "assistant",
       content: result.response.text(),

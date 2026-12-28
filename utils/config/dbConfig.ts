@@ -1,13 +1,10 @@
 import mongoose from "mongoose";
 
-export async function connect() {
-  try {
-    mongoose.connect(process.env.MONGODB_URI!);
-    mongoose.connection.on("error", (err) => {
-      console.error("MongoDB error:", err);
-      process.exit();
-    });
-  } catch (error) {
-    console.error("MongoDB connection failed:", error);
-  }
+export async function connect(): Promise<void> {
+  if (mongoose.connection.readyState === mongoose.ConnectionStates.connected) return;
+
+  const uri = process.env.MONGODB_URI;
+  if (!uri) throw new Error("MONGODB_URI is not defined");
+
+  await mongoose.connect(uri);
 }
