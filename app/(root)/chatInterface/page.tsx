@@ -117,7 +117,7 @@ const ChatInterface: React.FC = () => {
         setMessages([introMessage, {
           id: Date.now().toString(),
           role: "assistant",
-          content: data.content,
+          content: data.content ?? "Sorry, I couldn't respond just now. Please try again.",
         }]);
       }
     };
@@ -192,7 +192,7 @@ const ChatInterface: React.FC = () => {
       .concat({
         id: Date.now().toString(),
         role: "assistant",
-        content: data.content,
+        content: data.content ?? "Sorry, I couldn't respond just now. Please try again.",
       })
     );
   };

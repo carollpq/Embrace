@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { jwtVerify } from "jose";
-
-const secret = new TextEncoder().encode(process.env.JWT_SECRET);
+import { verifyToken } from "@/utils/auth/jwt";
 
 export async function middleware(req: NextRequest) {
   const token = req.cookies.get("token")?.value;
@@ -10,7 +8,7 @@ export async function middleware(req: NextRequest) {
 
   try {
     if (token && typeof token === "string") {
-      await jwtVerify(token, secret);
+      await verifyToken(token);
 
       if (currentPath === "/") {
         const url = req.nextUrl.clone();
